@@ -231,7 +231,7 @@ export function DailyChart({ rows, width, showWrite, currency = '¥' }) {
  * Peak hours are the ones that bill at full price, so the background says which
  * is which instead of leaving it to the reader's knowledge of the tariff.
  */
-export function HourlyChart({ rows, width, showWrite, currency = '¥' }) {
+export function HourlyChart({ rows, width, showWrite, currency = '¥', peakBands = true }) {
   const [active, setActive] = React.useState(-1)
 
   const height = 176
@@ -281,7 +281,7 @@ export function HourlyChart({ rows, width, showWrite, currency = '¥' }) {
         aria-label="今日每小时 token 用量与结算次数"
         style={{ display: 'block', overflow: 'visible' }}
       >
-        {runs.map(run => (
+        {peakBands ? runs.map(run => (
           <rect
             key={`band-${run.from}`}
             x={left + run.from * slot}
@@ -290,7 +290,7 @@ export function HourlyChart({ rows, width, showWrite, currency = '¥' }) {
             height={plotHeight}
             fill={run.peak ? TONE.peakBand : TONE.offBand}
           />
-        ))}
+        )) : null}
 
         {ticks.map(tick => (
           <g key={tick.value}>
@@ -410,9 +410,11 @@ export function HourlyChart({ rows, width, showWrite, currency = '¥' }) {
             <span className="text-[11px] font-medium text-foreground">
               {String(active).padStart(2, '0')}:00–{String(active + 1).padStart(2, '0')}:00
             </span>
-            <span className={activeRow.peak ? 'text-[9.5px] text-warn' : 'text-[9.5px] text-subtle-foreground'}>
-              {activeRow.peak ? '高峰 ×1' : '空闲 ×0.5'}
-            </span>
+            {peakBands ? (
+              <span className={activeRow.peak ? 'text-[9.5px] text-warn' : 'text-[9.5px] text-subtle-foreground'}>
+                {activeRow.peak ? '高峰 ×1' : '空闲 ×0.5'}
+              </span>
+            ) : null}
           </div>
           <div className="flex items-center justify-between gap-2 py-[1px]">
             <span className="text-[10px] text-muted-foreground">结算次数</span>

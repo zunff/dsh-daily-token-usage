@@ -71,6 +71,24 @@ assert.equal(bodyRows, fixture.requests.length + 1, 'one row per settlement plus
 assert.equal((ready.html.match(/>成功</g) ?? []).length, 0, 'a successful request is not labelled')
 assert.match(ready.html, /bp-DeepSeek-V4\.1-Flash/, 'the model is named the way the catalog names it')
 assert.match(ready.html, /bp-DeepSeek-V4\.1-Flash（deepseek-official\/ds\/deepseek-flash）/, 'the routed id stays reachable')
+assert.match(ready.html, /aria-label="模型筛选"/, 'model filter select is rendered')
+assert.match(ready.html, /全部模型 \(3\)/, 'model filter lists total route count')
+
+const filteredRender = await renderPage({
+  fixture,
+  props: { initialRoute: 'deepseek-official/ds/deepseek-flash' },
+})
+assert.match(filteredRender.html, /今日用量 · bp-DeepSeek-V4\.1-Flash/, 'filtered route name shown in summary label')
+assert.match(filteredRender.html, /aria-label="清除模型筛选"/, 'clear filter button appears when a route is selected')
+assert.match(filteredRender.html, /现在(高峰|空闲)/, 'DeepSeek route shows peak/off-peak badge')
+
+const flatRouteRender = await renderPage({
+  fixture,
+  props: { initialRoute: 'deepseek-official/claude-sonnet-5-5' },
+})
+assert.doesNotMatch(flatRouteRender.html, /现在(高峰|空闲)/, 'non-off-peak route hides peak/off-peak badge')
+assert.match(flatRouteRender.html, /全天统一价/, 'non-off-peak route shows flat-rate caption')
+assert.doesNotMatch(flatRouteRender.html, />高峰</, 'hourly chart legend hides peak/off-peak swatches for flat-rate model')
 
 
 // --- notes ------------------------------------------------------------------

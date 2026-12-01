@@ -1,6 +1,7 @@
 import React from 'react'
 import { Card, CardTitle } from './components/ui/card.jsx'
 import { Button } from './components/ui/button.jsx'
+import { Badge } from './components/ui/badge.jsx'
 import { BANDS, ChartLegend, DailyChart, HourlyChart } from './chart.jsx'
 import { RequestsTable } from './requests-table.jsx'
 import { PricePanel } from './price-panel.jsx'
@@ -16,7 +17,7 @@ const DEFAULT_WINDOW = 14
 function Segmented({ value, options, onChange, label }) {
   return (
     <div
-      className="flex items-center gap-px rounded-md border border-line bg-surface/60 p-0.5"
+      className="flex h-7 items-center gap-0.5 rounded-md border border-line bg-surface/60 p-0.5"
       role="group"
       aria-label={label}
     >
@@ -27,10 +28,10 @@ function Segmented({ value, options, onChange, label }) {
           onClick={() => onChange(option.value)}
           aria-pressed={option.value === value ? 'true' : 'false'}
           className={cn(
-            'rounded-[5px] border px-1.5 py-0.5 text-[10.5px] transition-colors',
+            'h-[22px] rounded-[5px] border px-2 text-[11px] transition-colors',
             option.value === value
               ? 'border-line bg-background font-medium text-foreground shadow-sm'
-              : 'border-transparent text-subtle-foreground hover:text-foreground',
+              : 'border-transparent bg-transparent text-subtle-foreground hover:text-foreground',
           )}
         >
           {option.label}
@@ -43,21 +44,31 @@ function Segmented({ value, options, onChange, label }) {
 function MetricLegend({ bands, total, currency, costMode }) {
   return (
     <div
-      className="mt-2.5 grid gap-x-6 gap-y-2"
+      className="mt-2.5 grid gap-2.5"
       style={{ gridTemplateColumns: `repeat(${Math.max(1, bands.length)}, minmax(0, 1fr))` }}
     >
       {bands.map(band => (
-        <div key={band.key}>
-          <div className="flex items-center gap-1.5 text-[10px] text-subtle-foreground">
-            <span className="h-[7px] w-[7px] shrink-0 rounded-[2px]" style={{ background: band.color }} />
-            {band.label}
+        <div
+          key={band.key}
+          className="flex items-center justify-between gap-2 rounded-lg border border-line/70 bg-background/80 px-3 py-2"
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[10.5px] text-subtle-foreground">
+              <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: band.color }} />
+              <span className="truncate">{band.label}</span>
+            </div>
+            <div className="mt-1 flex items-baseline gap-1.5">
+              <span className="text-[15px] font-semibold leading-none tabular-nums text-foreground">
+                {costMode ? money(band.value, currency) : scale(band.value)}
+              </span>
+              <span className="text-[10.5px] text-subtle-foreground">
+                {costMode ? '' : 'tok'}
+              </span>
+            </div>
           </div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-[16px] font-semibold leading-none tabular-nums">
-              {costMode ? money(band.value, currency) : scale(band.value)}
-            </span>
-            <span className="text-[10px] text-subtle-foreground">{percent(band.value, total)}</span>
-          </div>
+          <Badge variant="secondary" className="shrink-0 font-mono text-[10px]">
+            {percent(band.value, total)}
+          </Badge>
         </div>
       ))}
     </div>
@@ -69,7 +80,7 @@ function MetricLegend({ bands, total, currency, costMode }) {
  * or the totals of the window beside them. Same shape either way, because the
  * report gives `today` and `window` the same fields.
  */
-function Summary({ bucket, label, costLabel, currency, costMode, onCostMode, peak, isToday }) {
+function Summary({ bucket, label, costLabel, currency, costMode, onCostMode, peak, isToday, hasOffPeak = true }) {
   const hit = cacheHit(bucket)
   const parts = bucket.costParts ?? null
   const byCost = costMode && parts !== null
@@ -83,42 +94,40 @@ function Summary({ bucket, label, costLabel, currency, costMode, onCostMode, pea
   const canSwitch = parts !== null && parts.total > 0
 
   return (
-    <Card className="shrink-0 border-line bg-surface/50 px-4 pb-3 pt-3">
+    <Card className="shrink-0 border-line bg-surface/40 px-4 pb-3 pt-3">
       <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
         <div className="min-w-0">
-          <div className="text-[11px] text-subtle-foreground">{label}</div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-[34px] font-semibold leading-none tracking-tight">{scale(bucket.total)}</span>
+          <div className="text-[11px] font-medium text-subtle-foreground">{label}</div>
+          <div className="mt-1 flex items-baseline gap-2">
+            <span className="text-[32px] font-semibold leading-none tracking-tight text-foreground">{scale(bucket.total)}</span>
             <span className="text-[12px] text-muted-foreground">tok</span>
+            <Badge variant="outline" className="ml-1 font-normal">
+              {group(bucket.requests)} 次结算
+            </Badge>
           </div>
-          <div className="mt-2 text-[11px] text-subtle-foreground">{group(bucket.requests)} 次结算</div>
         </div>
-        <div className="flex items-start gap-10 text-right">
+        <div className="flex items-start gap-8 text-right">
           <div>
             <div className="text-[11px] text-subtle-foreground">缓存命中</div>
             <div className="mt-1 text-[20px] font-semibold leading-none tracking-tight">{hit === null ? '—' : hit}</div>
             <div className="mt-1.5 text-[10px] text-subtle-foreground">按输入 token 计</div>
           </div>
-          <div>
+          <div className="border-l border-line pl-6">
             <div className="text-[11px] text-subtle-foreground">{costLabel}</div>
             <div className="mt-1 flex items-baseline justify-end gap-1.5">
               <span className="text-[20px] font-semibold leading-none tracking-tight">{cost}</span>
-              {isToday ? (
-                <span
-                  className={cn(
-                    'rounded border px-1 py-px text-[9.5px] leading-none',
-                    // On a grey card a grey chip is invisible; the state carries a color.
-                    peak
-                      ? 'border-warn/30 bg-warn/10 text-warn'
-                      : 'border-line bg-background text-muted-foreground',
-                  )}
+              {isToday && hasOffPeak ? (
+                <Badge
+                  variant={peak ? 'warn' : 'outline'}
                   title="北京时区工作日 09:00–12:00、14:00–18:00 按全价估算，其余时间按 5 折；法定节假日不作特殊处理。"
                 >
                   现在{peak ? '高峰 ×1' : '空闲 ×0.5'}
-                </span>
+                </Badge>
               ) : null}
             </div>
-            <div className="mt-1.5 text-[10px] text-subtle-foreground">官网价 × 峰谷时段</div>
+            <div className="mt-1.5 text-[10px] text-subtle-foreground">
+              {hasOffPeak ? '官网价 × 峰谷时段' : '按配置单价估算（全天统一价）'}
+            </div>
           </div>
         </div>
       </div>
@@ -153,9 +162,10 @@ function Summary({ bucket, label, costLabel, currency, costMode, onCostMode, pea
  * hour. Both keep the request count beside the token total, since a day can be
  * expensive in a few long calls or cheap in many short ones.
  */
-function TrendCard({ rows, hours, window, hasWrite, currency, today }) {
+function TrendCard({ rows, hours, window, hasWrite, currency, today, hasOffPeak = true }) {
   const [chartRef, chartWidth] = useMeasuredWidth(1120)
   const hourly = today
+  const showPeakBands = hourly && hasOffPeak
   const firstRecorded = rows.findIndex(row => row.total > 0)
   const visible = firstRecorded === -1 ? [] : rows.slice(firstRecorded)
   const dayCost = window.cost === null || window.cost === undefined ? null : money(window.cost, currency)
@@ -177,7 +187,7 @@ function TrendCard({ rows, hours, window, hasWrite, currency, today }) {
         <CardTitle>{hourly ? '每小时用量' : '每日用量'}</CardTitle>
         <span className="text-[11px] text-subtle-foreground">{summary}</span>
         <div className="flex-1" />
-        <ChartLegend showWrite={hasWrite} peakBands={hourly} />
+        <ChartLegend showWrite={hasWrite} peakBands={showPeakBands} />
       </div>
       <div ref={chartRef} className="mt-1">
         {hourly ? (
@@ -190,7 +200,7 @@ function TrendCard({ rows, hours, window, hasWrite, currency, today }) {
               今天还没有记录
             </div>
           ) : (
-            <HourlyChart rows={hours} width={chartWidth} showWrite={hasWrite} currency={currency} />
+            <HourlyChart rows={hours} width={chartWidth} showWrite={hasWrite} currency={currency} peakBands={showPeakBands} />
           )
         ) : visible.length === 0 ? (
           <div className="flex h-[178px] items-center justify-center text-[11px] text-subtle-foreground">
@@ -209,7 +219,7 @@ function TrendCard({ rows, hours, window, hasWrite, currency, today }) {
  * shape, and the "not a bill" caveat live in the price panel now; what stays
  * here is what changes per refresh plus the way into that panel.
  */
-function Footer({ allTime, promptNote, unpriced, currency, onOpenPrices }) {
+function Footer({ allTime, promptNote, unpriced, currency, onOpenPrices, hasOffPeak = true }) {
   const cost = allTime.cost === null || allTime.cost === undefined ? null : money(allTime.cost, currency)
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] leading-relaxed text-subtle-foreground">
@@ -230,7 +240,7 @@ function Footer({ allTime, promptNote, unpriced, currency, onOpenPrices }) {
           输入口径已折算
         </span>
       ) : null}
-      <span>官网价 × 峰谷 · 非账单</span>
+      <span>{hasOffPeak ? '官网价 × 峰谷 · 非账单' : '按配置单价估算 · 非账单'}</span>
       <Button variant="ghost" size="sm" className="px-1.5" onClick={onOpenPrices} title="编辑每个路由的单价">
         单价…
       </Button>
@@ -238,14 +248,69 @@ function Footer({ allTime, promptNote, unpriced, currency, onOpenPrices }) {
   )
 }
 
-/** Main-column page opened from the left sidebar row. The two `initial*` props are for the preview renderer. */
-export function UsagePage({ initialPricesOpen = false, initialRange = 'today' } = {}) {
+/** Model route selector in the page header: "全部模型" or one used route. */
+function RouteFilter({ value, routes, onChange }) {
+  const options = routes.map(item => ({
+    key: item.key,
+    label: item.displayName ? `${item.displayName} (${item.provider})` : item.key,
+  }))
+  if (value && !options.some(option => option.key === value)) {
+    options.unshift({ key: value, label: value })
+  }
+  return (
+    <div className="flex items-center gap-1">
+      <div className="relative flex items-center">
+        <select
+          aria-label="模型筛选"
+          value={value}
+          onChange={event => onChange(event.target.value)}
+          className={cn(
+            'h-7 max-w-[240px] appearance-none truncate rounded-md border bg-background pl-2.5 pr-7 text-[11px] outline-none transition-colors hover:border-line-strong focus:border-brand/60 focus:ring-2 focus:ring-brand/15',
+            value ? 'border-brand/40 bg-brand/5 font-medium text-brand' : 'border-line text-foreground',
+          )}
+          title={value ? `当前仅统计 ${value}` : '按模型路由筛选用量与请求'}
+        >
+          <option value="">全部模型{routes.length > 0 ? ` (${routes.length})` : ''}</option>
+          {options.map(option => (
+            <option key={option.key} value={option.key}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <svg
+          className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-subtle-foreground"
+          viewBox="0 0 16 16"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path d="M4.5 6.5L8 10l3.5-3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </div>
+      {value ? (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 text-[11px] text-subtle-foreground"
+          onClick={() => onChange('')}
+          aria-label="清除模型筛选"
+          title="清除模型筛选"
+        >
+          ✕
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
+/** Main-column page opened from the left sidebar row. The `initial*` props are for the preview renderer. */
+export function UsagePage({ initialPricesOpen = false, initialRange = 'today', initialRoute = '' } = {}) {
   const [range, setRange] = React.useState(initialRange)
+  const [routeFilter, setRouteFilter] = React.useState(initialRoute)
   const [costMode, setCostMode] = React.useState(false)
   const [pricesOpen, setPricesOpen] = React.useState(initialPricesOpen)
   // Today needs no window; a numeric range fetches exactly its own days.
   const days = range === 'today' ? DEFAULT_WINDOW : range
-  const report = useReport(days)
+  const report = useReport(days, routeFilter)
   const data = report.data
 
   if (data === undefined) {
@@ -275,12 +340,26 @@ export function UsagePage({ initialPricesOpen = false, initialRange = 'today' } 
   const hasWrite = data.window.cacheWrite > 0
   const routes = Array.isArray(data.routes) ? data.routes : []
   const unpriced = routes.filter(route => route.price === null).length
+  const selectedRoute = routeFilter ? routes.find(item => item.key === routeFilter) : undefined
+  const routeBadge = routeFilter
+    ? ` · ${selectedRoute?.displayName ?? routeFilter}`
+    : ''
   // One selector drives the whole page: the headline, the composition bar, and
   // the chart read the same bucket, so the page cannot show two different spans.
   const isToday = range === 'today'
   const bucket = isToday ? today : data.window
-  const label = isToday ? '今日用量' : `最近 ${data.window.days} 天用量`
+  const label = `${isToday ? '今日用量' : `最近 ${data.window.days} 天用量`}${routeBadge}`
   const costLabel = isToday ? '今日估算费用' : `${data.window.days} 天估算费用`
+  const isDefaultOffPeak = key =>
+    !/\b(google|gemini|claude|anthropic|openai|gpt-|o1-|o3-|qwen|moonshot|kimi|glm|doubao)\b/i.test(String(key ?? ''))
+  const routeSupportsOffPeak = item => {
+    if (!item) return true
+    if (typeof item.price?.offPeak === 'boolean') return item.price.offPeak
+    return isDefaultOffPeak(item.key)
+  }
+  const hasOffPeak = routeFilter
+    ? (selectedRoute ? routeSupportsOffPeak(selectedRoute) : isDefaultOffPeak(routeFilter))
+    : (routes.length === 0 || routes.some(routeSupportsOffPeak))
 
   return (
     <div
@@ -292,6 +371,7 @@ export function UsagePage({ initialPricesOpen = false, initialRange = 'today' } 
         <h1 className="text-[13px] font-semibold">用量</h1>
         <span className="text-[11px] text-subtle-foreground">更新于 {updatedAt}</span>
         <div className="flex-1" />
+        <RouteFilter value={routeFilter} routes={routes} onChange={setRouteFilter} />
         <Segmented
           value={range}
           onChange={setRange}
@@ -325,6 +405,7 @@ export function UsagePage({ initialPricesOpen = false, initialRange = 'today' } 
         onCostMode={setCostMode}
         peak={isPeak()}
         isToday={isToday}
+        hasOffPeak={hasOffPeak}
       />
       <TrendCard
         rows={data.rows}
@@ -333,18 +414,25 @@ export function UsagePage({ initialPricesOpen = false, initialRange = 'today' } 
         hasWrite={hasWrite}
         currency={currency}
         today={isToday}
+        hasOffPeak={hasOffPeak}
       />
 
       <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-2">
           <CardTitle>最近请求</CardTitle>
           <span className="text-[11px] text-subtle-foreground">
-            最近 {group(requests.length)} 条 · 单位 tok
+            最近 {group(requests.length)} 条{routeBadge} · 单位 tok
           </span>
           <div className="flex-1" />
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
-          <RequestsTable rows={requests} currency={currency} today={todayKey()} />
+          <RequestsTable
+            rows={requests}
+            currency={currency}
+            today={todayKey()}
+            activeRoute={routeFilter}
+            onSelectRoute={setRouteFilter}
+          />
         </div>
       </Card>
 
@@ -354,6 +442,7 @@ export function UsagePage({ initialPricesOpen = false, initialRange = 'today' } 
         unpriced={unpriced}
         currency={currency}
         onOpenPrices={() => setPricesOpen(true)}
+        hasOffPeak={hasOffPeak}
       />
 
       <PricePanel

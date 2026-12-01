@@ -42,6 +42,31 @@ const MAX_PRICE_KEY_LENGTH = 200
 const MAX_PRICE_BODY = 64 * 1024
 /** Per-token ceiling accepted from the Web editor; above any real list price. */
 const MAX_PRICE = 1_000_000
+
+/** Send a JSON response on a node:http ServerResponse. */
+function sendJson(res, value, status = 200) {
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+  })
+  res.end(JSON.stringify(value))
+}
+
+/** Collect a bounded request body from a node:http IncomingMessage, or null if it exceeds maxBytes. */
+async function readBoundedBody(req, maxBytes = MAX_PRICE_BODY) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    const buf = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk
+    size += buf.byteLength
+    if (size > maxBytes) {
+      req.resume?.()
+      return null
+    }
+    chunks.push(buf)
+  }
+  return Buffer.concat(chunks, size).toString('utf8')
+}
 /** How long a model-name lookup from the profile's catalog is trusted. */
 const NAME_CACHE_MS = 5 * 60_000
 /** A catalog that does not answer this fast leaves the report without names. */
@@ -321,6 +346,15 @@ function routeKey(provider, model) {
   return `${provider ?? 'unknown'}/${model ?? 'unknown'}`
 }
 
+/**
+ * Whether a route or model key defaults to DeepSeek's off-peak 50% discount.
+ * Explicitly recognized non-DeepSeek commercial model families (Gemini, Claude,
+ * GPT, OpenAI, Anthropic, Google) bill flat rates around the clock by default.
+ */
+function defaultOffPeak(key) {
+  return !/\b(google|gemini|claude|anthropic|openai|gpt-|o1-|o3-|qwen|moonshot|kimi|glm|doubao)\b/i.test(String(key ?? ''))
+}
+
 /** Canonical price key for a model id: strip proxy prefixes, then match a family. */
 function canonicalModel(name) {
   const bare = String(name ?? '')
@@ -351,7 +385,15 @@ function priceEntry(prices, key) {
   if (prices === undefined) return undefined
   for (const candidate of priceCandidates(key)) {
     if (candidate && prices.models[candidate] !== undefined) {
-      return { key: candidate, price: prices.models[candidate] }
+      const matched = prices.models[candidate]
+      if (typeof matched.offPeak === 'boolean' && (candidate !== '*' || key === '*')) {
+        return { key: candidate, price: matched }
+      }
+      const offPeak = defaultOffPeak(key)
+      return {
+        key: candidate,
+        price: offPeak ? matched : { ...matched, offPeak: false },
+      }
     }
   }
   return undefined
@@ -378,6 +420,10 @@ function validPrice(value) {
     if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0 || raw > MAX_PRICE) return undefined
     price[field] = raw
   }
+  if (value.offPeak !== undefined) {
+    if (typeof value.offPeak !== 'boolean') return undefined
+    price.offPeak = value.offPeak
+  }
   return price
 }
 
@@ -398,8 +444,9 @@ function costPartsOf(bucket, prices) {
     if (price === undefined) continue
     if (price.input + price.cacheRead + price.cacheWrite + price.output === 0) continue
     priced = true
+    const hasOffPeak = price.offPeak !== false
     for (const band of ['peak', 'off']) {
-      const factor = band === 'off' ? OFF_PEAK_FACTOR : 1
+      const factor = band === 'off' && hasOffPeak ? OFF_PEAK_FACTOR : 1
       const counts = entry[band] ?? emptyCounts()
       parts.input += counts.input * price.input * factor
       parts.cacheRead += counts.cacheRead * price.cacheRead * factor
@@ -518,6 +565,7 @@ function normalizePrices(parsed) {
       cacheRead: Number.isFinite(price.cacheRead) ? price.cacheRead : 0,
       cacheWrite: Number.isFinite(price.cacheWrite) ? price.cacheWrite : 0,
       output: Number.isFinite(price.output) ? price.output : 0,
+      ...(typeof price.offPeak === 'boolean' ? { offPeak: price.offPeak } : {}),
     }
   }
   return {
@@ -972,18 +1020,54 @@ export function apply(ctx) {
     bucket.requests = totals.requests
   }
 
+  /** Restrict a normalized day bucket to a single route key. */
+  function filterDayBucket(bucket, targetRoute) {
+    if (!targetRoute) return bucket
+    const filtered = zeroCounts()
+    const entry = bucket.models?.[targetRoute]
+    if (entry !== undefined) {
+      filtered.models[targetRoute] = entry
+      for (const band of ['peak', 'off']) {
+        const counts = entry[band]
+        if (counts === undefined) continue
+        filtered.input += counts.input
+        filtered.cacheRead += counts.cacheRead
+        filtered.cacheWrite += counts.cacheWrite
+        filtered.output += counts.output
+        filtered.requests += counts.requests
+      }
+    }
+    for (const [hour, sample] of Object.entries(bucket.hours ?? {})) {
+      const counts = sample?.models?.[targetRoute]
+      if (counts === undefined) continue
+      const slot = emptyHour()
+      slot.models[targetRoute] = counts
+      filtered.hours[hour] = slot
+    }
+    return filtered
+  }
+
   /** Merge every cached session into one per-day view. */
-  function aggregate(prices, shapes) {
+  function aggregate(prices, shapes, targetRoute = null) {
     const days = Object.create(null)
     let sessions = 0
     for (const entry of cache.values()) {
-      sessions += 1
+      let sessionMatched = !targetRoute
       for (const [day, bucket] of Object.entries(entry.days)) {
+        if (targetRoute && bucket.models?.[targetRoute] !== undefined) sessionMatched = true
         if (days[day] === undefined) days[day] = zeroCounts()
         addCounts(days[day], bucket)
       }
+      if (sessionMatched) sessions += 1
     }
     for (const bucket of Object.values(days)) normalizeBucket(bucket, prices, shapes)
+    if (targetRoute) {
+      for (const [day, bucket] of Object.entries(days)) {
+        const next = filterDayBucket(bucket, targetRoute)
+        if (totalTokens(next) === 0 && next.requests === 0) delete days[day]
+        else days[day] = next
+      }
+    }
     const recordedDays = Object.keys(days).length
     const allTime = Object.values(days).reduce((totals, bucket) => addCounts(totals, bucket), zeroCounts())
     const recordedSince = recordedDays === 0 ? null : Object.keys(days).sort()[0]
@@ -1024,7 +1108,8 @@ export function apply(ctx) {
     if (prices === undefined) return null
     const price = priceFor(prices, routeKey(request.provider, request.model))
     if (price === undefined) return null
-    const factor = isPeak(request.time) ? 1 : OFF_PEAK_FACTOR
+    const hasOffPeak = price.offPeak !== false
+    const factor = isPeak(request.time) || !hasOffPeak ? 1 : OFF_PEAK_FACTOR
     const amount = request.input * price.input
       + request.cacheRead * price.cacheRead
       + request.cacheWrite * price.cacheWrite
@@ -1074,24 +1159,29 @@ export function apply(ctx) {
   }
 
   /** Newest settlements across every cached session, priced, newest first. */
-  function requestRows(prices, shapes, names) {
+  function requestRows(prices, shapes, names, targetRoute = null) {
     const merged = []
     for (const entry of cache.values()) {
-      for (const request of entry.requests ?? []) merged.push(request)
+      for (const request of entry.requests ?? []) {
+        if (targetRoute && routeKey(request.provider, request.model) !== targetRoute) continue
+        merged.push(request)
+      }
     }
     merged.sort((left, right) => right.time - left.time)
     return merged.slice(0, MAX_REPORT_REQUESTS).map(request => {
-      const shape = promptShapeOf(prices, shapes, routeKey(request.provider, request.model))
+      const key = routeKey(request.provider, request.model)
+      const shape = promptShapeOf(prices, shapes, key)
       // A cached read above the reported input belongs to the disjoint contract,
       // so it is only peeled when the shape was pinned by hand.
       const peel = shape.includesCache && (shape.pinned || request.cacheRead <= request.input)
       const cacheRead = peel ? Math.min(request.cacheRead, request.input) : request.cacheRead
+      const price = priceFor(prices, key)
       const row = {
         time: request.time,
         start: request.start,
         provider: request.provider,
         model: request.model,
-        displayName: names?.get(routeKey(request.provider, request.model)) ?? null,
+        displayName: names?.get(key) ?? null,
         input: peel ? request.input - cacheRead : request.input,
         cacheRead,
         cacheWrite: request.cacheWrite,
@@ -1099,6 +1189,7 @@ export function apply(ctx) {
         firstToken: request.firstToken,
         duration: request.duration,
         failed: request.failed,
+        offPeak: price?.offPeak !== false,
       }
       return { ...row, cost: requestCost(row, prices) }
     })
@@ -1214,11 +1305,12 @@ export function apply(ctx) {
   }
 
   /** Machine-readable view for the Web client's page. */
-  async function reportJson(days, prices) {
+  async function reportJson(days, prices, targetRoute = null) {
     const shapes = promptShapes()
-    const view = aggregate(prices, shapes)
+    const fullView = aggregate(prices, shapes)
+    const view = targetRoute ? aggregate(prices, shapes, targetRoute) : fullView
     const providers = new Set()
-    for (const key of Object.keys(view.allTime.models ?? {})) {
+    for (const key of Object.keys(fullView.allTime.models ?? {})) {
       const provider = key.slice(0, key.indexOf('/'))
       if (provider !== 'unknown') providers.add(provider)
     }
@@ -1289,7 +1381,7 @@ export function apply(ctx) {
         cost: view.cost,
       },
       // Newest settlements, so the page can show a live request flow.
-      requests: requestRows(prices, shapes, names),
+      requests: requestRows(prices, shapes, names, targetRoute),
       // What the page needs to edit a price: the table actually in force, the
       // shipped list prices to fall back to, and the usage of each route seen.
       prices: {
@@ -1299,7 +1391,8 @@ export function apply(ctx) {
         defaults: DEFAULT_PRICES.models,
         prompt: prices?.prompt ?? DEFAULT_PRICES.prompt,
       },
-      routes: routesOf(view.allTime, prices, names),
+      routes: routesOf(fullView.allTime, prices, names),
+      route: targetRoute,
       currency: view.currency,
       priceNote: priceNote(prices, view.allTime),
       promptNote: promptNote(prices, shapes),
@@ -1328,8 +1421,10 @@ export function apply(ctx) {
             const url = new URL(request.url)
             const requested = Number.parseInt(url.searchParams.get('days') ?? '', 10)
             const bounded = Number.isFinite(requested) && requested >= 1 ? Math.min(MAX_REPORT_DAYS, requested) : 14
+            const rawRoute = (url.searchParams.get('route') ?? '').trim()
+            const targetRoute = rawRoute.length > 0 && validPriceKey(rawRoute) ? rawRoute : null
             await refreshOnce()
-            return jsonResponse(await reportJson(bounded, await loadPrices()))
+            return jsonResponse(await reportJson(bounded, await loadPrices(), targetRoute))
           } catch (error) {
             return jsonResponse({ error: String(error?.message ?? error) }, 500)
           }
@@ -1338,7 +1433,29 @@ export function apply(ctx) {
       const priceRoute = webServer.register({
         kind: 'exact',
         path: '/daily-token-usage/prices',
-        resource: request => updatePrices(request, jsonResponse),
+        handler: async (req, res) => {
+          const getHeader = name => {
+            const value = req.headers?.[name]
+            return Array.isArray(value) ? (value[0] ?? null) : (value ?? null)
+          }
+          const respond = (value, status = 200) => {
+            sendJson(res, value, status)
+            return new Response(JSON.stringify(value), {
+              status,
+              headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+            })
+          }
+          let bodyText
+          const requestLike = {
+            method: req.method,
+            headers: { get: getHeader },
+            async text() {
+              if (bodyText === undefined) bodyText = await readBoundedBody(req, MAX_PRICE_BODY + 1)
+              return bodyText ?? 'x'.repeat(MAX_PRICE_BODY + 1)
+            },
+          }
+          await updatePrices(requestLike, respond)
+        },
       })
       return () => {
         routeMounted = false

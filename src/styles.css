@@ -21,28 +21,51 @@
   --color-warn: var(--dsw-alias-state-warn-primary, #d49b00);
 }
 
-/* Unlayered on purpose: the page sets its own type scale regardless of host resets. */
-.dtu-root {
-  font-size: 12px;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
-}
+/* Scoped preflight for this plugin only, placed inside `@layer base` so
+   Tailwind utilities in `@layer utilities` (`border`, `px-*`, `bg-*`) always
+   win over the reset regardless of selector specificity! */
+@layer base {
+  .dtu-root {
+    font-size: 12px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
 
-/* Without preflight, form controls keep the browser's own font instead of the
-   page's; the host sets its type on the root only, so inherit it here. */
-.dtu-root button,
-.dtu-root input,
-.dtu-root select {
-  font-family: inherit;
-  letter-spacing: inherit;
-}
+  .dtu-root,
+  .dtu-root *,
+  .dtu-root *::before,
+  .dtu-root *::after {
+    box-sizing: border-box;
+    border-width: 0;
+    border-style: solid;
+    border-color: var(--color-line);
+  }
 
-/* Preflight also carries the border-box reset. Scoped to this page it is safe:
-   without it `h-full` plus padding overflows its own box by exactly the padding,
-   and a full-height column ends up taller than the pane that holds it. */
-.dtu-root,
-.dtu-root *,
-.dtu-root *::before,
-.dtu-root *::after {
-  box-sizing: border-box;
+  .dtu-root h1,
+  .dtu-root h2,
+  .dtu-root h3,
+  .dtu-root p {
+    margin: 0;
+  }
+
+  .dtu-root button,
+  .dtu-root input,
+  .dtu-root select {
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    margin: 0;
+    padding: 0;
+    background-color: transparent;
+  }
+
+  .dtu-root button {
+    cursor: pointer;
+  }
+
+  .dtu-root button:disabled {
+    cursor: default;
+  }
 }

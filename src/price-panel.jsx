@@ -14,6 +14,18 @@ const FIELDS = [
 
 const FALLBACK_KEY = '*'
 
+/** Whether a route key defaults to DeepSeek's off-peak 50% discount. */
+function defaultOffPeak(key) {
+  return !/\b(google|gemini|claude|anthropic|openai|gpt-|o1-|o3-|qwen|moonshot|kimi|glm|doubao)\b/i.test(String(key ?? ''))
+}
+
+/** Whether off-peak discount is active for a row (considering any in-progress edit). */
+function offPeakValue(edit, price, key) {
+  if (edit !== undefined && typeof edit.offPeak === 'boolean') return edit.offPeak
+  if (price !== null && price !== undefined && typeof price.offPeak === 'boolean') return price.offPeak
+  return defaultOffPeak(key)
+}
+
 /** Unit phrase for the column header prose: the price is per this many tokens. */
 function unitLabel(unit) {
   if (unit === 1000000) return '百万'
@@ -82,8 +94,15 @@ export function PricePanel({ open, data, currency = '¥', onClose, onSaved, onRe
     setStatus('idle')
     setMessage('')
     setEdits(previous => {
-      const price = previous[key] ?? {}
-      const fields = { ...price, [field]: value }
+      const row = rows.find(item => item.key === key)
+      const current = previous[key] ?? {
+        input: fieldValue(undefined, row?.price, 'input'),
+        cacheRead: fieldValue(undefined, row?.price, 'cacheRead'),
+        cacheWrite: fieldValue(undefined, row?.price, 'cacheWrite'),
+        output: fieldValue(undefined, row?.price, 'output'),
+        offPeak: offPeakValue(undefined, row?.price, key),
+      }
+      const fields = { ...current, [field]: value }
       // Typing back to the value in force leaves nothing to write for this row.
       return { ...previous, [key]: fields }
     })
@@ -103,6 +122,7 @@ export function PricePanel({ open, data, currency = '¥', onClose, onSaved, onRe
         }
         price[field.key] = value
       }
+      if (typeof edit.offPeak === 'boolean') price.offPeak = edit.offPeak
       models[key] = price
     }
     return models
@@ -193,27 +213,29 @@ export function PricePanel({ open, data, currency = '¥', onClose, onSaved, onRe
             </Button>          </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-auto border-t border-line">
-            <div className="grid grid-cols-[minmax(0,1fr)_70px_70px_58px_58px_92px] items-center gap-x-2 border-b border-line bg-surface/50 px-5 py-2 text-[10px] font-medium text-subtle-foreground">
+            <div className="grid grid-cols-[minmax(0,1fr)_68px_68px_56px_56px_62px_84px] items-center gap-x-2 border-b border-line bg-surface/50 px-5 py-2 text-[10px] font-medium text-subtle-foreground">
               <span>路由</span>
               {FIELDS.map(field => (
                 <span key={field.key} className="text-right">{field.label}</span>
               ))}
+              <span className="text-center" title="开启后按北京时区空闲时段 5 折计费；关闭则全天统一单价">时段</span>
               <span className="text-right">已用</span>
             </div>
             {rows.map(row => {
               const edit = edits[row.key]
               const dirty = edit !== undefined
+              const hasOffPeak = offPeakValue(edit, row.price, row.key)
               return (
                 <div
                   key={row.key}
                   className={cn(
-                    'grid grid-cols-[minmax(0,1fr)_70px_70px_58px_58px_92px] items-center gap-x-2 border-b border-line px-5 py-2 transition-colors last:border-b-0 hover:bg-surface/40',
+                    'grid grid-cols-[minmax(0,1fr)_68px_68px_56px_56px_62px_84px] items-center gap-x-2 border-b border-line px-5 py-2 transition-colors last:border-b-0 hover:bg-surface/40',
                     dirty && 'bg-brand/5 hover:bg-brand/5',
                   )}
                 >
                   <div className="min-w-0">
                     <div className={cn('truncate text-[11.5px]', row.fallback ? 'text-muted-foreground' : 'text-foreground')} title={row.fallback ? '没有单独定价的路由都按这一行计费' : row.key}>
-                      {row.fallback ? '* 兜底价（其余路由）' : row.key}
+                      {row.fallback ? '* 兜底价（其余路由）' : (row.displayName ? `${row.displayName} (${row.key})` : row.key)}
                     </div>
                     <div className="mt-0.5 truncate text-[10px] text-subtle-foreground">
                       {row.fallback
@@ -239,6 +261,22 @@ export function PricePanel({ open, data, currency = '¥', onClose, onSaved, onRe
                       className="h-7 w-full rounded-md border border-line bg-background px-2 text-right text-[11px] tabular-nums text-foreground outline-none transition-colors placeholder:text-subtle-foreground hover:border-line-strong focus:border-brand/60 focus:ring-2 focus:ring-brand/15"
                     />
                   ))}
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={hasOffPeak ? 'true' : 'false'}
+                    aria-label={`${row.fallback ? '兜底价' : row.key}闲时5折`}
+                    onClick={() => editField(row.key, 'offPeak', !hasOffPeak)}
+                    title={hasOffPeak ? '当前开启闲时 5 折（点击切换为全天统一价）' : '当前全天统一单价（点击开启闲时 5 折）'}
+                    className={cn(
+                      'h-7 w-full rounded-md border px-1.5 text-[10.5px] font-medium transition-colors',
+                      hasOffPeak
+                        ? 'border-warn/35 bg-warn/10 text-warn hover:bg-warn/15'
+                        : 'border-line bg-surface/60 text-subtle-foreground hover:border-line-strong hover:text-foreground',
+                    )}
+                  >
+                    {hasOffPeak ? '闲时5折' : '全天同价'}
+                  </button>
                   <div className="truncate text-right text-[10.5px] text-subtle-foreground" title={row.requests === null ? undefined : `${row.requests} 次结算`}>
                     {row.total === null ? '—' : scale(row.total)}
                   </div>

@@ -4,8 +4,8 @@ const ENDPOINT = '/daily-token-usage/report'
 const PRICES_ENDPOINT = '/daily-token-usage/prices'
 const POLL_MS = 60000
 
-/** The report JSON for one window, refreshed on a slow poll plus a manual retry. */
-export function useReport(days = 14) {
+/** The report JSON for one window and optional model route, refreshed on a slow poll plus a manual retry. */
+export function useReport(days = 14, route = '') {
   const [state, setState] = React.useState({
     status: 'loading',
     data: undefined,
@@ -19,7 +19,8 @@ export function useReport(days = 14) {
     const load = async () => {
       setState(previous => ({ ...previous, refreshing: true }))
       try {
-        const response = await fetch(`${ENDPOINT}?days=${days}&_t=${Date.now()}`, {
+        const routeParam = route ? `&route=${encodeURIComponent(route)}` : ''
+        const response = await fetch(`${ENDPOINT}?days=${days}${routeParam}&_t=${Date.now()}`, {
           headers: { accept: 'application/json' },
           cache: 'no-store',
         })
@@ -39,7 +40,7 @@ export function useReport(days = 14) {
       live = false
       clearInterval(timer)
     }
-  }, [tick, days])
+  }, [tick, days, route])
 
   return { ...state, retry: () => setTick(value => value + 1) }
 }

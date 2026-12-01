@@ -14,18 +14,18 @@ export function TableBody({ className, ...props }) {
 }
 
 export function TableRow({ className, ...props }) {
-  return <tr className={cn('border-b border-line/60 transition-colors last:border-0 hover:bg-surface/70', className)} {...props} />
+  return <tr className={cn('border-b border-line/60 transition-colors last:border-0 hover:bg-surface/50', className)} {...props} />
 }
 
 export function TableHead({ className, ...props }) {
   return (
     <th
-      className={cn('h-[30px] whitespace-nowrap px-2 text-left align-middle text-[11px] font-medium text-subtle-foreground', className)}
+      className={cn('h-8 whitespace-nowrap px-2.5 text-left align-middle text-[11px] font-medium text-subtle-foreground', className)}
       {...props}
     />
   )
 }
 
 export function TableCell({ className, ...props }) {
-  return <td className={cn('h-[26px] px-2 align-middle', className)} {...props} />
+  return <td className={cn('h-8 px-2.5 align-middle text-[11.5px]', className)} {...props} />
 }

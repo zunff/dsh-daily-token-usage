@@ -78,10 +78,11 @@ function fakeWebServer() {
   return server
 }
 
-async function reportJson(server, days = 14) {
+async function reportJson(server, days = 14, routeFilter = '') {
   const route = server.routes.get('/daily-token-usage/report')
   assert.ok(route, 'report route registered')
-  const response = await route.resource(new Request(`http://127.0.0.1/daily-token-usage/report?days=${days}`))
+  const param = routeFilter ? `&route=${encodeURIComponent(routeFilter)}` : ''
+  const response = await route.resource(new Request(`http://127.0.0.1/daily-token-usage/report?days=${days}${param}`))
   assert.equal(response.status, 200)
   return response.json()
 }
@@ -466,15 +467,35 @@ const sessionsWithRoute = () => new Map([
   ])), server)
   apply(ctx)
 
-  const post = (body, headers = { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }) => {
+  const callPrices = async (method, body, headers = { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }) => {
     const pricesRoute = server.routes.get('/daily-token-usage/prices')
     assert.ok(pricesRoute, 'price route registered')
-    return pricesRoute.resource(new Request('http://127.0.0.1/daily-token-usage/prices', {
-      method: 'POST',
-      headers,
-      body: typeof body === 'string' ? body : JSON.stringify(body),
-    }))
+    assert.equal(typeof pricesRoute.handler, 'function', 'price route uses handler so POST reaches it')
+    const rawBody = body === undefined ? '' : (typeof body === 'string' ? body : JSON.stringify(body))
+    const req = {
+      method,
+      headers: Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])),
+      async *[Symbol.asyncIterator]() {
+        if (rawBody.length > 0) yield Buffer.from(rawBody, 'utf8')
+      },
+    }
+    let status = 200
+    let responseHeaders = {}
+    let responseBody = ''
+    const res = {
+      writeHead(code, hdrs = {}) {
+        status = code
+        responseHeaders = hdrs
+      },
+      end(chunk = '') {
+        responseBody += String(chunk)
+      },
+    }
+    await pricesRoute.handler(req, res)
+    return new Response(responseBody, { status, headers: responseHeaders })
   }
+
+  const post = (body, headers) => callPrices('POST', body, headers)
 
   const before = await reportJson(server, 14)
   assert.equal(before.prices.unit, 1_000_000)
@@ -508,8 +529,7 @@ const sessionsWithRoute = () => new Map([
   assert.equal(negative.status, 400)
   const garbage = await post('{')
   assert.equal(garbage.status, 400)
-  const get = await server.routes.get('/daily-token-usage/prices')
-    .resource(new Request('http://127.0.0.1/daily-token-usage/prices'))
+  const get = await callPrices('GET')
   assert.equal(get.status, 405)
   assert.equal(JSON.parse(await readFile(path.join(home, 'storages', 'daily-token-usage', 'prices.json'), 'utf8')).models[key].input, 4, 'a rejected write changes nothing')
 
@@ -614,6 +634,54 @@ const sessionsWithRoute = () => new Map([
   assert.equal(json.hours.reduce((sum, hour) => sum + hour.requests, 0), json.today.requests)
   assert.ok(json.hours[10].cost > json.hours[19].cost, 'an hour is priced on its own counts')
   console.log('scenario L passed')
+  await rm(home, { recursive: true, force: true })
+}
+
+// ---------------------------------------------------------------- scenario M
+// Model route filtering: passing `?route=provider/model` filters today, hours,
+// daily rows, window totals, allTime totals, and recent requests to that route,
+// while `routes` still lists every route seen so the selector and price panel stay complete.
+{
+  const home = await mkdtemp(path.join(tmpdir(), 'daily-usage-m-'))
+  process.env.DSH_HOME = home
+  const server = fakeWebServer()
+  const ten = new Date(midnight)
+  ten.setHours(10, 0, 0, 0)
+  const ctx = makeContext(fakePersistence(new Map([
+    ['multi', {
+      revision: 'm1',
+      events: [
+        route(0, ten.getTime(), 'deepseek-official', 'ds/deepseek-flash'),
+        message(1, ten.getTime() + 1000, { inputTokens: 1000, outputTokens: 200 }),
+        route(2, ten.getTime() + 2000, 'google', 'gemini-4-argon'),
+        message(3, ten.getTime() + 3000, { inputTokens: 400, outputTokens: 100 }),
+      ],
+    }],
+  ])), server)
+  apply(ctx)
+
+  const all = await reportJson(server, 14)
+  assert.equal(all.today.total, 1700)
+  assert.equal(all.today.requests, 2)
+  assert.equal(all.requests.length, 2)
+  assert.equal(all.routes.length, 2)
+
+  const filtered = await reportJson(server, 14, 'google/gemini-4-argon')
+  assert.equal(filtered.route, 'google/gemini-4-argon')
+  assert.equal(filtered.today.total, 500)
+  assert.equal(filtered.today.requests, 1)
+  assert.equal(filtered.hours[10].total, 500)
+  assert.equal(filtered.hours[10].requests, 1)
+  assert.equal(filtered.window.total, 500)
+  assert.equal(filtered.window.requests, 1)
+  assert.equal(filtered.allTime.total, 500)
+  assert.equal(filtered.allTime.requests, 1)
+  assert.equal(filtered.requests.length, 1)
+  assert.equal(filtered.requests[0].model, 'gemini-4-argon')
+  assert.equal(filtered.requests[0].offPeak, false, 'non-DeepSeek route defaults to flat 24h pricing')
+  assert.equal(filtered.routes.find(r => r.key === 'google/gemini-4-argon')?.price?.offPeak, false)
+  assert.equal(filtered.routes.length, 2, 'full route list stays intact for the filter dropdown')
+  console.log('scenario M passed')
   await rm(home, { recursive: true, force: true })
 }
 
