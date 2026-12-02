@@ -153,4 +153,35 @@ withFailure.requests = withFailure.requests.slice(0, 3).map(row => ({ ...row, fa
 const failureRow = await renderPage({ fixture: withFailure })
 assert.match(failureRow.html, /失败/)
 
+
+// --- in flight ---------------------------------------------------------------
+// A request that has not settled is listed as a place and a clock: the model,
+// the start, and the elapsed time, with every figure that needs a settlement
+// left as a dash.
+{
+  const flying = clone(fixture)
+  const startedAt = Date.now() - 12_000
+  flying.requests = [{
+    time: startedAt,
+    start: startedAt,
+    provider: 'deepseek-official',
+    model: 'ds/deepseek-flash',
+    displayName: 'bp-DeepSeek-V4.1-Flash',
+    input: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    output: 0,
+    firstToken: null,
+    duration: null,
+    failed: false,
+    pending: true,
+    cost: null,
+  }, ...flying.requests]
+  const live = await renderPage({ fixture: flying })
+  assert.match(live.html, /进行中/, 'the row says it is still running')
+  assert.match(live.html, /等待上报/, 'and says why the figures are missing')
+  assert.match(live.html, /已 1[12]\./, 'the elapsed time is rendered')
+  assert.equal((live.html.match(/animate-pulse/g) ?? []).length, 2, 'one live dot per layout')
+}
+
 console.log('ALL CLIENT ASSERTIONS PASSED')

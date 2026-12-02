@@ -75,7 +75,8 @@ export function DailyChart({ rows, width, showWrite, currency = '¥' }) {
   const span = slot * rows.length
   const offset = left + (plotWidth - span) / 2
   const barWidth = Math.max(8, Math.min(64, slot * 0.62))
-  const labelEvery = Math.max(1, Math.ceil(rows.length / 7))
+  // Keep date labels from touching: one label per ~44px of plot, never more than 7.
+  const labelEvery = Math.max(1, Math.ceil(rows.length / 7), Math.ceil(44 / Math.max(1, slot)))
 
   const ticks = [0, 0.5, 1].map(ratio => ({
     value: max * ratio,
@@ -370,9 +371,12 @@ export function HourlyChart({ rows, width, showWrite, currency = '¥', peakBands
             {hour}
           </text>
         ))}
-        <text x={left - 8} y={axisY} textAnchor="end" fontSize={9.5} fill={TONE.axis}>
-          时
-        </text>
+        {/* A phone has no room for the axis unit: the tick numbers are enough there. */}
+        {width >= 520 ? (
+          <text x={left - 8} y={axisY} textAnchor="end" fontSize={9.5} fill={TONE.axis}>
+            时
+          </text>
+        ) : null}
 
         {nowHour >= 0 && nowHour < 24 ? (
           <line

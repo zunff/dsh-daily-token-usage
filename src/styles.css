@@ -69,3 +69,20 @@
     cursor: default;
   }
 }
+
+/* A LAN-access style host layer may force every [role="dialog"][aria-modal]
+   box to `display: flex` below its own breakpoint. That rule is more specific
+   than Tailwind's `.hidden`, so a panel that React has closed would stay on
+   screen with no way to dismiss it. The closed state has to win. */
+.dtu-root [role="dialog"][aria-modal="true"][hidden],
+.dtu-root [role="dialog"][aria-modal="true"].hidden {
+  display: none;
+}
+
+/* The composition legend is a boxed row of figures on a desktop; three boxes
+   across a phone's 350px squeeze their labels into ellipses, so they stack. */
+@media (max-width: 640px) {
+  .dtu-root .dtu-metric-legend {
+    grid-template-columns: 1fr !important;
+  }
+}

@@ -685,4 +685,53 @@ const sessionsWithRoute = () => new Map([
   await rm(home, { recursive: true, force: true })
 }
 
+// ---------------------------------------------------------------- scenario N
+// A step that started and has not ended is a request still in flight: the flow
+// table gives it a place and a clock, but no tokens, no cost, and no settlement.
+{
+  const home = await mkdtemp(path.join(tmpdir(), 'daily-usage-n-'))
+  process.env.DSH_HOME = home
+  const server = fakeWebServer()
+  const startedAt = Date.now() - 4000
+  const ctx = makeContext(fakePersistence(new Map([
+    ['live', {
+      revision: 'n1',
+      events: [
+        route(0, startedAt - 120_000, 'deepseek-official', 'ds/deepseek-flash'),
+        message(1, startedAt - 60_000, { inputTokens: 100, outputTokens: 10 }),
+        { type: 'step/start', seq: 2, time: startedAt, data: { turn: 1, step: 3 } },
+      ],
+    }],
+    // A crashed session leaves its start behind; an hour later it is not a
+    // request any more, it is debris.
+    ['stale', {
+      revision: 'n2',
+      events: [
+        route(0, startedAt - 3_600_000, 'deepseek-official', 'ds/deepseek-flash'),
+        { type: 'step/start', seq: 1, time: startedAt - 3_600_000, data: { turn: 1, step: 1 } },
+      ],
+    }],
+  ])), server)
+  apply(ctx)
+
+  const json = await reportJson(server, 14)
+  const flying = json.requests.filter(row => row.pending === true)
+  assert.equal(flying.length, 1, 'only the fresh open step is in flight')
+  assert.equal(flying[0].start, startedAt)
+  assert.equal(flying[0].time, startedAt, 'the row is placed at its start')
+  assert.equal(flying[0].model, 'ds/deepseek-flash', 'the session route names the model')
+  assert.equal(flying[0].input, 0)
+  assert.equal(flying[0].cost, null, 'nothing has been billed yet')
+  assert.equal(flying[0].duration, null)
+  assert.equal(json.requests[0].pending, true, 'the live request leads the flow')
+  assert.equal(json.requests[1].pending, false, 'a settled row says so')
+  assert.equal(json.today.requests, 1, 'in flight is not counted as a settlement')
+
+  const text = await report(ctx)
+  assert.match(text.text, /正在请求 1 个（最早 \d\d:\d\d 开始），结算后计入/, 'the text report says a request is running')
+  console.log('scenario N passed')
+  await rm(home, { recursive: true, force: true })
+}
+
+
 console.log('ALL ASSERTIONS PASSED')

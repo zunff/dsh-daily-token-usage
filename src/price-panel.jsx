@@ -170,7 +170,7 @@ export function PricePanel({ open, data, currency = '¥', onClose, onSaved, onRe
   return (
     <div
       className={cn(
-        'absolute inset-0 z-20 items-center justify-center bg-background/70 p-6 backdrop-blur-sm',
+        'fixed inset-0 z-[100] p-3 sm:p-6 items-center justify-center bg-background/70 backdrop-blur-sm',
         // One display utility only: a stale `.flex` would beat `.hidden`.
         open ? 'flex' : 'hidden',
       )}
@@ -178,13 +178,21 @@ export function PricePanel({ open, data, currency = '¥', onClose, onSaved, onRe
       aria-modal="true"
       aria-label="单价设置"
       hidden={!open}
+      // The host's narrow-screen layer forces every [role=dialog] box to 100dvh
+      // measured from where it sits; auto lets inset-0 fill the viewport instead,
+      // and `fixed` keeps the panel on screen whatever the page sits inside.
+      style={{ height: 'auto' }}
+      // A phone has no Escape key: tapping the dimmed surround has to cancel too.
+      onClick={event => {
+        if (event.target === event.currentTarget) onClose()
+      }}
     >
-      <div className="flex max-h-full w-full max-w-[760px] flex-col overflow-hidden rounded-xl border border-line-strong bg-background shadow-xl">
-        <div className="flex shrink-0 items-start justify-between gap-4 px-5 pb-3 pt-4">
-          <div>
+      <div className="flex max-h-full w-full min-w-0 max-w-[760px] flex-col overflow-hidden rounded-xl border border-line-strong bg-background shadow-xl">
+        <div className="flex shrink-0 items-start justify-between gap-3 px-4 pb-2.5 pt-3 sm:gap-4 sm:px-5 sm:pb-3 sm:pt-4">
+          <div className="min-w-0">
             <h2 className="text-[13px] font-semibold text-foreground">单价</h2>
             {prices === undefined ? null : (
-              <p className="mt-1 text-[11px] text-subtle-foreground">
+              <p className="mt-1 text-[11px] leading-relaxed text-subtle-foreground">
                 每{unitLabel(unit)} token 的高峰价（{currency}），空闲时段按 5 折估算；只影响金额，不改 token 计数。
               </p>
             )}
@@ -202,7 +210,7 @@ export function PricePanel({ open, data, currency = '¥', onClose, onSaved, onRe
         </div>
 
         {prices === undefined ? (
-          <div className="border-t border-line px-5 py-10 text-center">
+          <div className="border-t border-line px-4 py-8 text-center sm:px-5 sm:py-10">
             <div className="text-[12px] font-medium text-foreground">这一页还拿不到单价表</div>
             <p className="mx-auto mt-1.5 max-w-[420px] text-[11px] leading-relaxed text-subtle-foreground">
               报表来自旧版宿主端（<code className="rounded bg-surface px-1 py-0.5 text-[10px]">index.js</code> 重启后才生效），
@@ -213,7 +221,9 @@ export function PricePanel({ open, data, currency = '¥', onClose, onSaved, onRe
             </Button>          </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-auto border-t border-line">
-            <div className="grid grid-cols-[minmax(0,1fr)_68px_68px_56px_56px_62px_84px] items-center gap-x-2 border-b border-line bg-surface/50 px-5 py-2 text-[10px] font-medium text-subtle-foreground">
+            {/* The column header only exists where the columns fit: on a phone each
+                row carries its own field labels instead. */}
+            <div className="hidden grid-cols-[minmax(0,1fr)_68px_68px_56px_56px_62px_84px] items-center gap-x-2 border-b border-line bg-surface/50 px-5 py-2 text-[10px] font-medium text-subtle-foreground sm:grid">
               <span>路由</span>
               {FIELDS.map(field => (
                 <span key={field.key} className="text-right">{field.label}</span>
@@ -229,13 +239,20 @@ export function PricePanel({ open, data, currency = '¥', onClose, onSaved, onRe
                 <div
                   key={row.key}
                   className={cn(
-                    'grid grid-cols-[minmax(0,1fr)_68px_68px_56px_56px_62px_84px] items-center gap-x-2 border-b border-line px-5 py-2 transition-colors last:border-b-0 hover:bg-surface/40',
+                    'grid grid-cols-2 items-center gap-x-2 gap-y-2 border-b border-line px-4 py-2.5 transition-colors last:border-b-0 hover:bg-surface/40',
+                    'sm:grid-cols-[minmax(0,1fr)_68px_68px_56px_56px_62px_84px] sm:gap-y-0 sm:px-5 sm:py-2',
                     dirty && 'bg-brand/5 hover:bg-brand/5',
                   )}
                 >
-                  <div className="min-w-0">
-                    <div className={cn('truncate text-[11.5px]', row.fallback ? 'text-muted-foreground' : 'text-foreground')} title={row.fallback ? '没有单独定价的路由都按这一行计费' : row.key}>
-                      {row.fallback ? '* 兜底价（其余路由）' : (row.displayName ? `${row.displayName} (${row.key})` : row.key)}
+                  <div className="col-span-2 min-w-0 sm:col-span-1">
+                    <div className="flex items-baseline justify-between gap-2 sm:block">
+                      <div className={cn('truncate text-[11.5px]', row.fallback ? 'text-muted-foreground' : 'text-foreground')} title={row.fallback ? '没有单独定价的路由都按这一行计费' : row.key}>
+                        {row.fallback ? '* 兜底价（其余路由）' : (row.displayName ? `${row.displayName} (${row.key})` : row.key)}
+                      </div>
+                      {/* 已用 loses its own column on a phone; it rides the name line there. */}
+                      <span className="shrink-0 text-[10.5px] text-subtle-foreground sm:hidden">
+                        已用 {row.total === null ? '—' : scale(row.total)}
+                      </span>
                     </div>
                     <div className="mt-0.5 truncate text-[10px] text-subtle-foreground">
                       {row.fallback
@@ -248,36 +265,42 @@ export function PricePanel({ open, data, currency = '¥', onClose, onSaved, onRe
                     </div>
                   </div>
                   {FIELDS.map(field => (
-                    <input
-                      key={field.key}
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      inputMode="decimal"
-                      aria-label={`${row.fallback ? '兜底价' : row.key}的${field.label}单价`}
-                      value={fieldValue(edit, row.price, field.key)}
-                      placeholder="—"
-                      onChange={event => editField(row.key, field.key, event.target.value)}
-                      className="h-7 w-full rounded-md border border-line bg-background px-2 text-right text-[11px] tabular-nums text-foreground outline-none transition-colors placeholder:text-subtle-foreground hover:border-line-strong focus:border-brand/60 focus:ring-2 focus:ring-brand/15"
-                    />
+                    <label key={field.key} className="flex min-w-0 items-center gap-1.5 sm:block">
+                      <span className="w-9 shrink-0 text-[10px] text-subtle-foreground sm:hidden">{field.label}</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        inputMode="decimal"
+                        aria-label={`${row.fallback ? '兜底价' : row.key}的${field.label}单价`}
+                        value={fieldValue(edit, row.price, field.key)}
+                        placeholder="—"
+                        onChange={event => editField(row.key, field.key, event.target.value)}
+                        className="h-8 w-full min-w-0 rounded-md border border-line bg-background px-2 text-right text-[11px] tabular-nums text-foreground outline-none transition-colors placeholder:text-subtle-foreground hover:border-line-strong focus:border-brand/60 focus:ring-2 focus:ring-brand/15 sm:h-7"
+                      />
+                    </label>
                   ))}
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={hasOffPeak ? 'true' : 'false'}
-                    aria-label={`${row.fallback ? '兜底价' : row.key}闲时5折`}
-                    onClick={() => editField(row.key, 'offPeak', !hasOffPeak)}
-                    title={hasOffPeak ? '当前开启闲时 5 折（点击切换为全天统一价）' : '当前全天统一单价（点击开启闲时 5 折）'}
-                    className={cn(
-                      'h-7 w-full rounded-md border px-1.5 text-[10.5px] font-medium transition-colors',
-                      hasOffPeak
-                        ? 'border-warn/35 bg-warn/10 text-warn hover:bg-warn/15'
-                        : 'border-line bg-surface/60 text-subtle-foreground hover:border-line-strong hover:text-foreground',
-                    )}
-                  >
-                    {hasOffPeak ? '闲时5折' : '全天同价'}
-                  </button>
-                  <div className="truncate text-right text-[10.5px] text-subtle-foreground" title={row.requests === null ? undefined : `${row.requests} 次结算`}>
+                  {/* 时段 has no header of its own on a phone: the switch carries its label. */}
+                  <div className="col-span-2 flex min-w-0 items-center gap-1.5 sm:col-span-1 sm:block">
+                    <span className="w-9 shrink-0 text-[10px] text-subtle-foreground sm:hidden">时段</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={hasOffPeak ? 'true' : 'false'}
+                      aria-label={`${row.fallback ? '兜底价' : row.key}闲时5折`}
+                      onClick={() => editField(row.key, 'offPeak', !hasOffPeak)}
+                      title={hasOffPeak ? '当前开启闲时 5 折（点击切换为全天统一价）' : '当前全天统一单价（点击开启闲时 5 折）'}
+                      className={cn(
+                        'h-7 min-w-0 flex-1 rounded-md border px-1.5 text-[10.5px] font-medium transition-colors sm:w-full',
+                        hasOffPeak
+                          ? 'border-warn/35 bg-warn/10 text-warn hover:bg-warn/15'
+                          : 'border-line bg-surface/60 text-subtle-foreground hover:border-line-strong hover:text-foreground',
+                      )}
+                    >
+                      {hasOffPeak ? '闲时5折' : '全天同价'}
+                    </button>
+                  </div>
+                  <div className="hidden truncate text-right text-[10.5px] text-subtle-foreground sm:block" title={row.requests === null ? undefined : `${row.requests} 次结算`}>
                     {row.total === null ? '—' : scale(row.total)}
                   </div>
                 </div>
@@ -286,38 +309,54 @@ export function PricePanel({ open, data, currency = '¥', onClose, onSaved, onRe
           </div>
         )}
 
-        <div className="flex shrink-0 items-center gap-3 border-t border-line px-5 py-3">
-          <Button
-            variant={resetArmed ? 'danger' : 'ghost'}
-            size="sm"
-            className="-ml-1.5"
-            onClick={reset}
-            disabled={prices === undefined || status === 'saving'}
-            title="删除所有自定义单价，回到内置官网价"
-          >
-            {resetArmed ? '再点一次确认' : '恢复官网价'}
-          </Button>
-          <span className="h-4 w-px bg-line" />
-          <span className="min-w-0 flex-1 truncate text-[11px] text-subtle-foreground">
+        {/* Inline `flex: none` because the host's narrow-screen dialog rules give
+            the panel's last child `flex: 1` + its own scrollbar, which would turn
+            this footer into a second body. Inline wins over those rules. */}
+        <div className="shrink-0 border-t border-line px-4 py-2.5 sm:px-5 sm:py-3" style={{ flex: 'none' }}>
+          <div className="flex items-center gap-2 sm:gap-3">
+            <Button
+              variant={resetArmed ? 'danger' : 'ghost'}
+              size="sm"
+              className="shrink-0"
+              onClick={reset}
+              disabled={prices === undefined || status === 'saving'}
+              title="删除所有自定义单价，回到内置官网价"
+            >
+              {resetArmed ? '再点一次确认' : '恢复官网价'}
+            </Button>
+            <span className="hidden h-4 w-px shrink-0 bg-line sm:block" />
+            <span className="hidden min-w-0 flex-1 truncate text-[11px] text-subtle-foreground sm:block">
+              {status === 'error' ? <span className="text-danger">{message}</span> : null}
+              {status === 'error' ? null : unpriced > 0 ? (
+                <span className="text-warn">{unpriced} 个路由未定价，编辑对应行即可补上</span>
+              ) : (
+                '只保存改动过的行，下一次报表生效'
+              )}
+            </span>
+            <div className="min-w-0 flex-1 sm:hidden" />
+            <Button variant="outline" size="md" className="shrink-0" onClick={onClose}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              size="md"
+              className="shrink-0"
+              onClick={save}
+              disabled={!canSave}
+              aria-busy={status === 'saving' ? 'true' : 'false'}
+            >
+              {status === 'saving' ? '保存中…' : '保存'}
+            </Button>
+          </div>
+          {/* The desktop hint sits inline; on a phone it gets its own line under the buttons. */}
+          <div className="mt-1.5 text-[11px] leading-snug text-subtle-foreground sm:hidden">
             {status === 'error' ? <span className="text-danger">{message}</span> : null}
             {status === 'error' ? null : unpriced > 0 ? (
               <span className="text-warn">{unpriced} 个路由未定价，编辑对应行即可补上</span>
             ) : (
               '只保存改动过的行，下一次报表生效'
             )}
-          </span>
-          <Button variant="outline" size="md" onClick={onClose}>
-            取消
-          </Button>
-          <Button
-            variant="primary"
-            size="md"
-            onClick={save}
-            disabled={!canSave}
-            aria-busy={status === 'saving' ? 'true' : 'false'}
-          >
-            {status === 'saving' ? '保存中…' : '保存'}
-          </Button>
+          </div>
         </div>
       </div>
     </div>

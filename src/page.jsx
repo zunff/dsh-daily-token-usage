@@ -44,7 +44,7 @@ function Segmented({ value, options, onChange, label }) {
 function MetricLegend({ bands, total, currency, costMode }) {
   return (
     <div
-      className="mt-2.5 grid gap-2.5"
+      className="dtu-metric-legend mt-2.5 grid gap-2.5 sm:gap-x-6"
       style={{ gridTemplateColumns: `repeat(${Math.max(1, bands.length)}, minmax(0, 1fr))` }}
     >
       {bands.map(band => (
@@ -94,28 +94,30 @@ function Summary({ bucket, label, costLabel, currency, costMode, onCostMode, pea
   const canSwitch = parts !== null && parts.total > 0
 
   return (
-    <Card className="shrink-0 border-line bg-surface/40 px-4 pb-3 pt-3">
-      <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
+    <Card className="shrink-0 border-line bg-surface/40 px-3 pb-2.5 pt-2.5 sm:px-4 sm:pb-3 sm:pt-3">
+      <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-2 sm:gap-y-3">
         <div className="min-w-0">
           <div className="text-[11px] font-medium text-subtle-foreground">{label}</div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-[32px] font-semibold leading-none tracking-tight text-foreground">{scale(bucket.total)}</span>
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span className="text-[30px] font-semibold leading-none tracking-tight text-foreground sm:text-[32px]">{scale(bucket.total)}</span>
             <span className="text-[12px] text-muted-foreground">tok</span>
             <Badge variant="outline" className="ml-1 font-normal">
               {group(bucket.requests)} 次结算
             </Badge>
           </div>
         </div>
-        <div className="flex items-start gap-8 text-right">
+        {/* On a phone the two side figures get their own row instead of being
+            pushed sideways until they leave the card. */}
+        <div className="flex w-full items-start justify-between gap-4 text-right sm:w-auto sm:justify-end sm:gap-10">
           <div>
             <div className="text-[11px] text-subtle-foreground">缓存命中</div>
-            <div className="mt-1 text-[20px] font-semibold leading-none tracking-tight">{hit === null ? '—' : hit}</div>
+            <div className="mt-1 text-[18px] font-semibold leading-none tracking-tight sm:text-[20px]">{hit === null ? '—' : hit}</div>
             <div className="mt-1.5 text-[10px] text-subtle-foreground">按输入 token 计</div>
           </div>
           <div className="border-l border-line pl-6">
             <div className="text-[11px] text-subtle-foreground">{costLabel}</div>
             <div className="mt-1 flex items-baseline justify-end gap-1.5">
-              <span className="text-[20px] font-semibold leading-none tracking-tight">{cost}</span>
+              <span className="text-[18px] font-semibold leading-none tracking-tight sm:text-[20px]">{cost}</span>
               {isToday && hasOffPeak ? (
                 <Badge
                   variant={peak ? 'warn' : 'outline'}
@@ -132,7 +134,7 @@ function Summary({ bucket, label, costLabel, currency, costMode, onCostMode, pea
         </div>
       </div>
 
-      <div className="mt-3 flex items-center gap-3">
+      <div className="mt-2.5 flex flex-wrap items-center gap-2 sm:mt-3 sm:gap-3">
         <div className="flex h-2 min-w-0 flex-1 gap-px overflow-hidden rounded-full bg-surface">
           {bands.map(band => (
             band.value > 0 ? (
@@ -182,8 +184,8 @@ function TrendCard({ rows, hours, window, hasWrite, currency, today, hasOffPeak 
     : `最近 ${window.days} 天 · ${tokens(window.total)} · ${group(window.requests)} 次${dayCost === null ? '' : ` · ${dayCost}`}`
 
   return (
-    <Card className="shrink-0 px-4 pb-2 pt-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <Card className="shrink-0 px-3 pb-2 pt-2.5 sm:px-4 sm:pt-3">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-3">
         <CardTitle>{hourly ? '每小时用量' : '每日用量'}</CardTitle>
         <span className="text-[11px] text-subtle-foreground">{summary}</span>
         <div className="flex-1" />
@@ -302,6 +304,21 @@ function RouteFilter({ value, routes, onChange }) {
   )
 }
 
+/**
+ * A clock that ticks only while something is in flight: an elapsed time that
+ * jumps every minute reads as a stuck page.
+ */
+function useNow(active) {
+  const [now, setNow] = React.useState(() => Date.now())
+  React.useEffect(() => {
+    if (!active) return undefined
+    setNow(Date.now())
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [active])
+  return now
+}
+
 /** Main-column page opened from the left sidebar row. The `initial*` props are for the preview renderer. */
 export function UsagePage({ initialPricesOpen = false, initialRange = 'today', initialRoute = '' } = {}) {
   const [range, setRange] = React.useState(initialRange)
@@ -312,6 +329,8 @@ export function UsagePage({ initialPricesOpen = false, initialRange = 'today', i
   const days = range === 'today' ? DEFAULT_WINDOW : range
   const report = useReport(days, routeFilter)
   const data = report.data
+  const hasPending = Array.isArray(data?.requests) && data.requests.some(row => row.pending === true)
+  const now = useNow(hasPending)
 
   if (data === undefined) {
     return (
@@ -363,13 +382,13 @@ export function UsagePage({ initialPricesOpen = false, initialRange = 'today', i
 
   return (
     <div
-      className="dtu-root relative flex h-full min-h-0 flex-col gap-3 overflow-hidden px-5 py-4 text-foreground"
+      className="dtu-root relative flex h-full min-h-0 flex-col gap-2.5 overflow-y-auto overscroll-contain px-3 py-3 text-foreground sm:gap-3 sm:overflow-hidden sm:px-5 sm:py-4"
       role="region"
       aria-label="用量"
     >
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <h1 className="text-[13px] font-semibold">用量</h1>
-        <span className="text-[11px] text-subtle-foreground">更新于 {updatedAt}</span>
+        <span className="hidden text-[11px] text-subtle-foreground sm:inline">更新于 {updatedAt}</span>
         <div className="flex-1" />
         <RouteFilter value={routeFilter} routes={routes} onChange={setRouteFilter} />
         <Segmented
@@ -417,21 +436,25 @@ export function UsagePage({ initialPricesOpen = false, initialRange = 'today', i
         hasOffPeak={hasOffPeak}
       />
 
-      <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-2">
+      <Card className="flex flex-none flex-col overflow-hidden sm:min-h-0 sm:flex-1">
+        <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2 sm:px-4">
           <CardTitle>最近请求</CardTitle>
           <span className="text-[11px] text-subtle-foreground">
             最近 {group(requests.length)} 条{routeBadge} · 单位 tok
           </span>
           <div className="flex-1" />
         </div>
-        <div className="min-h-0 flex-1 overflow-auto">
+        {/* One scroller per screen: on a phone the page scrolls through the list
+            (a box sized from the pane's leftover space is the one thing a thumb
+            cannot move), on a desktop the card keeps its own scroll. */}
+        <div className="min-h-0 sm:flex-1 sm:overflow-y-auto sm:overscroll-contain">
           <RequestsTable
             rows={requests}
             currency={currency}
             today={todayKey()}
             activeRoute={routeFilter}
             onSelectRoute={setRouteFilter}
+            now={now}
           />
         </div>
       </Card>

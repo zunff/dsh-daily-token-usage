@@ -32,6 +32,12 @@ const MAX_REPORT_REQUESTS = 50
  * long session cannot grow the cache without bound.
  */
 const MAX_SESSION_REQUESTS = MAX_REPORT_REQUESTS
+/**
+ * A step that started and never ended counts as in flight only while it is this
+ * fresh: a crashed session leaves a dangling `step/start` behind, and a ghost
+ * row that never settles is worse than no row at all.
+ */
+const PENDING_MAX_MS = 30 * 60_000
 const DEFAULT_UNIT = 1_000_000
 const DEFAULT_CURRENCY = '¥'
 /** Off-peak calls bill at half the list price. */
@@ -739,15 +745,31 @@ export function apply(ctx) {
       const shapes = Object.create(null)
       const starts = new Map()
       const ends = new Map()
+      const closed = new Set()
       let route = 'unknown/unknown'
+      let lastSettledRoute = undefined
       for (const event of events) {
         if (event.type === 'step/start') {
           if (Number.isFinite(event.time)) starts.set(`${event.data?.turn}/${event.data?.step}`, event.time)
           continue
         }
+        if (event.type === 'step/end') {
+          // A step that ended without usage (a tool-only step) is not in flight.
+          closed.add(`${event.data?.turn}/${event.data?.step}`)
+          continue
+        }
         if (event.type === 'request/context') {
           route = routeKey(event.data?.provider, event.data?.model)
           seenRoutes.add(route)
+          continue
+        }
+        // Newer logs name the request's route on its header instead.
+        if (event.type === 'request/header') {
+          const config = event.data?.header?.config
+          if (typeof config?.provider === 'string' && typeof config?.model === 'string') {
+            route = routeKey(config.provider, config.model)
+            seenRoutes.add(route)
+          }
           continue
         }
         const usage = usageOf(event)
@@ -758,6 +780,7 @@ export function apply(ctx) {
         const counts = countsFrom(usage)
         addCounts(bucket, { ...counts, models: Object.create(null) })
         const settledRoute = routeOfEvent(event) ?? route
+        lastSettledRoute = settledRoute
         const entry = bucket.models[settledRoute] ?? (bucket.models[settledRoute] = emptyRoute())
         const band = entry[isPeak(event.time) ? 'peak' : 'off']
         band.input += counts.input
@@ -805,6 +828,27 @@ export function apply(ctx) {
           failed: event.type === 'assistant/attempt',
         })
         if (requests.length > MAX_SESSION_REQUESTS) requests.shift()
+      }
+
+      // A step that started and neither settled nor ended is a request still in
+      // flight: the flow table names it, and it carries no tokens until it lands.
+      for (const [stepKey, startedAt] of starts) {
+        if (!Number.isFinite(startedAt) || ends.has(stepKey) || closed.has(stepKey)) continue
+        const pendingRoute = route !== 'unknown/unknown' ? route : (lastSettledRoute ?? route)
+        requests.push({
+          pending: true,
+          time: startedAt,
+          start: startedAt,
+          provider: pendingRoute.slice(0, pendingRoute.indexOf('/')),
+          model: pendingRoute.slice(pendingRoute.indexOf('/') + 1),
+          input: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          output: 0,
+          firstToken: null,
+          duration: null,
+          failed: false,
+        })
       }
       return { days, requests, shapes }
     } finally {
@@ -1158,11 +1202,25 @@ export function apply(ctx) {
     return names
   }
 
-  /** Newest settlements across every cached session, priced, newest first. */
-  function requestRows(prices, shapes, names, targetRoute = null) {
-    const merged = []
+  /** Requests a session has started but not settled, bounded by freshness. */
+  function pendingRows(now = Date.now()) {
+    const rows = []
     for (const entry of cache.values()) {
       for (const request of entry.requests ?? []) {
+        if (request.pending && now - request.start <= PENDING_MAX_MS) rows.push(request)
+      }
+    }
+    return rows
+  }
+
+  /** Newest settlements across every cached session, plus requests still in flight. */
+  function requestRows(prices, shapes, names, targetRoute = null) {
+    const merged = []
+    const fresh = Date.now()
+    for (const entry of cache.values()) {
+      for (const request of entry.requests ?? []) {
+        // A dangling start is a live request only while it is fresh.
+        if (request.pending && fresh - request.start > PENDING_MAX_MS) continue
         if (targetRoute && routeKey(request.provider, request.model) !== targetRoute) continue
         merged.push(request)
       }
@@ -1170,6 +1228,27 @@ export function apply(ctx) {
     merged.sort((left, right) => right.time - left.time)
     return merged.slice(0, MAX_REPORT_REQUESTS).map(request => {
       const key = routeKey(request.provider, request.model)
+      const displayName = names?.get(key) ?? null
+      // Nothing has been reported yet: the row is a place and a clock, and
+      // counting it as a zero-token settlement would skew the day's figures.
+      if (request.pending) {
+        return {
+          time: request.time,
+          start: request.start,
+          provider: request.provider,
+          model: request.model,
+          displayName,
+          input: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          output: 0,
+          firstToken: null,
+          duration: null,
+          failed: false,
+          pending: true,
+          cost: null,
+        }
+      }
       const shape = promptShapeOf(prices, shapes, key)
       // A cached read above the reported input belongs to the disjoint contract,
       // so it is only peeled when the shape was pinned by hand.
@@ -1181,7 +1260,7 @@ export function apply(ctx) {
         start: request.start,
         provider: request.provider,
         model: request.model,
-        displayName: names?.get(key) ?? null,
+        displayName,
         input: peel ? request.input - cacheRead : request.input,
         cacheRead,
         cacheWrite: request.cacheWrite,
@@ -1190,6 +1269,7 @@ export function apply(ctx) {
         duration: request.duration,
         failed: request.failed,
         offPeak: price?.offPeak !== false,
+        pending: false,
       }
       return { ...row, cost: requestCost(row, prices) }
     })
@@ -1277,6 +1357,14 @@ export function apply(ctx) {
     }
     flushZeros()
     lines.push(`窗口合计 ${scale(totalTokens(windowTotals))} tok · ${group(windowTotals.requests)} 次结算${windowCost === null ? '' : ` · 约 ${money_(windowCost)}`}`)
+    // Settled totals never include a request that is still running; say so
+    // instead of letting the last row look like the whole story.
+    const flying = pendingRows(now)
+    if (flying.length > 0) {
+      const oldest = new Date(Math.min(...flying.map(row => row.start)))
+      const hhmm = `${String(oldest.getHours()).padStart(2, '0')}:${String(oldest.getMinutes()).padStart(2, '0')}`
+      lines.push(`正在请求 ${group(flying.length)} 个（最早 ${hhmm} 开始），结算后计入`)
+    }
     lines.push('')
     lines.push(`数据自 ${view.recordedSince} 起 · ${scale(totalTokens(view.allTime))} tok · ${group(view.allTime.requests)} 次结算 · ${group(view.recordedDays)} 天有记录 · ${group(view.sessions)} 个会话${view.cost === null ? '' : ` · 累计约 ${money_(view.cost)}`}`)
     if (view.allTime.reasoning > 0) lines.push(`其中推理 ${tokens(view.allTime.reasoning)}`)

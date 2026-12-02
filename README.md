@@ -13,6 +13,7 @@ The same pass over a log builds the request flow: each settlement becomes one ro
 - **Left sidebar**: a `用量` row sits with the other panels (`插件`, `自动化任务`) and opens a full-width page: a range selector, the headline for that range, a composition bar with the uncached/cache-read/output split, a trend card, and the recent request flow. The page refreshes itself every minute and carries a `刷新` button.
 - **One range selector** at the top right — `今日` / `7 天` / `14 天` / `30 天`, default `今日` — drives the headline, the composition bar and the chart together, so the page never shows two different spans at once. `今日` is one day wide: 24 hourly columns, each hour's peak or off-peak tariff painted behind it, and a thin row of request counts under the bars. A numeric range shows that many daily columns instead.
 - **One-line footer**: totals and the way into `单价…`, which edits each route's price in the page instead of in a JSON file.
+- **Requests in flight**: a step that started and has neither settled nor ended is listed at the top of the flow as `进行中`, with the model, the start time and a live elapsed clock — and a dash where the tokens and the money will be. It never counts as a settlement, so the day's totals stay honest. A start older than 30 minutes is treated as debris from a crashed session and dropped rather than shown forever.
 - Type `/usage` in any conversation. An optional number selects the window: `/usage 30`.
 - Or ask an agent to report usage; the `token_usage` tool returns the same text and accepts `days`.
 
@@ -36,6 +37,26 @@ src/styles.css    Tailwind utilities mapped onto the host's --dsw-* tokens
 The stylesheet carries no Tailwind preflight: this bundle is injected into a live app, so a
 global reset would repaint everything around the page. Every color comes from host tokens, so
 light and dark themes follow without a second palette.
+
+Below Tailwind's `sm` breakpoint (640px) the page rearranges rather than shrinking: the two side
+figures move under the headline, each price row becomes a labelled 2×2 field grid instead of a
+six-column table, the price panel's buttons stay on screen with its hint line under them, and the
+request table turns into two-line items (`模型 · 费用` over `时间 · 输入/缓存/输出 · 首字/耗时`).
+The panel also closes by tapping the dimmed surround, since a phone has no Escape key.
+
+A phone gets exactly one vertical scroller — the page. The request card used to be a `flex-1`
+box whose height came from the pane's leftover space, which on a short pane left a strip that
+could not be moved; it now takes its natural height and the page scrolls through it, while the
+desktop keeps the card's own scroll and the pinned footer.
+
+The panel is a `fixed` overlay for a reason: a host layer that adapts the shell for phones (for
+example `dsh-lan-access`, which injects `@media (max-width:820px)` CSS through `tapIndex`) sizes
+every `[role="dialog"][aria-modal="true"]` box to `100dvh` and makes its last child `flex: 1`
+with its own scrollbar. Measured from where the page sits, that pushed the panel's footer into
+the middle of the screen and left the buttons half off it. The overlay now fills the viewport
+itself (`height: auto` wins over the host's `100dvh`), the footer pins itself with an inline
+`flex: none`, and `styles.css` keeps a closed panel hidden — without that rule the host's
+`display: flex` outranks Tailwind's `.hidden` and 取消 would leave the panel on screen.
 
 ```bash
 pnpm install
